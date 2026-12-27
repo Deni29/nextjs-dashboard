@@ -10,11 +10,11 @@ import {
 } from '@heroicons/react/24/outline';
 import { Button } from '../button';
 import { createInvoice } from '@/app/lib/actions';
-import { useFormState } from 'react-dom';
+import { useActionState } from 'react';
 
 export default function Form({ customers }: { customers: CustomerField[] }) {
   const initialState = { message: null, errors: {} };
-  const [state, dispatch] = useFormState(createInvoice, initialState);
+  const [state, dispatch] = useActionState(createInvoice, initialState);
 
   return (
     <form action={dispatch}>
@@ -134,6 +134,7 @@ export default function Form({ customers }: { customers: CustomerField[] }) {
         </div>
       </div>
 
+      {state.message && <p role="alert" className="mt-2 text-sm text-red-500">{state.message}</p>}
       <div className="mt-6 flex justify-end gap-4">
         <Link
           href="/dashboard/invoices"

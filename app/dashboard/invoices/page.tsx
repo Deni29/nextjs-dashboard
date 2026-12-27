@@ -10,15 +10,17 @@ import { fetchInvoicesPages } from '@/app/lib/data';
 export default async function Page({
     searchParams,
 }: {
-    searchParams?: {
-        query?: string;
-        page?: string;
-    }
+    searchParams?: Promise<{
+        query?: string | string[];
+        page?: string | string[];
+    }>
 }) {
-    const query = searchParams?.query || '';
-    const currentPage = Number(searchParams?.page) || 1;
-
+    const filters = await searchParams;
+    const query = typeof filters?.query === 'string' ? filters.query : '';
+    const requestedPage = typeof filters?.page === 'string' ? Number(filters.page) : 1;
     const totalPages = await fetchInvoicesPages(query);
+    const currentPage = Number.isSafeInteger(requestedPage) && requestedPage > 0
+        ? Math.min(requestedPage, Math.max(totalPages, 1)) : 1;
 
     return (
         <div className="w-full">

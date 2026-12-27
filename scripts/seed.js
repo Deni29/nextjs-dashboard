@@ -1,4 +1,12 @@
-const { sql } = require('@vercel/postgres');
+const { sql, closeDb } = require('../app/lib/db');
+
+// This course seed creates a known demo user; never run it against production.
+const seedUrl = process.env.POSTGRES_URL ? new URL(process.env.POSTGRES_URL) : null;
+if (process.env.ALLOW_DEMO_SEED !== 'true' || process.env.NODE_ENV === 'production' ||
+    !seedUrl || !['localhost', '127.0.0.1', '[::1]'].includes(seedUrl.hostname) ||
+    seedUrl.search || seedUrl.pathname !== '/nextjs_dashboard_demo') {
+  throw new Error('Demo seed requires ALLOW_DEMO_SEED=true and a local nextjs_dashboard_demo database.');
+}
 const {
   invoices,
   customers,
@@ -165,4 +173,7 @@ async function seedRevenue() {
   await seedCustomers();
   await seedInvoices();
   await seedRevenue();
-})();
+})().catch(() => {
+  console.error("Demo seed failed.");
+  process.exitCode = 1;
+}).finally(closeDb);
