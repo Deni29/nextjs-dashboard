@@ -4,19 +4,19 @@ import { z } from 'zod';
 import { sql } from '@vercel/postgres';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { signIn } from '@/auth';
+import { auth, signIn } from '@/auth';
 import { AuthError } from 'next-auth';
 
 const FormSchema = z.object({
     id: z.string(),
     customerId: z.string({
-        invalid_type_error: 'Please select a customer.',
+        error: 'Please select a customer.',
     }),
     amount: z.coerce
         .number()
         .gt(0, { message: 'Please enter an amount greater than $0.' }),
     status: z.enum(['pending', 'paid'], {
-        invalid_type_error: 'Please select an invoice status.',
+        error: 'Please select an invoice status.',
     }),
     date: z.string(),
 });
@@ -26,7 +26,6 @@ const CreateInvoice = FormSchema.omit({ id: true, date: true });
 // Use Zod to update the expected types
 const UpdateInvoice = FormSchema.omit({ id: true, date: true });
 
-// This is temporary until @types/react-dom is updated
 export type State = {
     errors?: {
         customerId?: string[];
@@ -36,7 +35,13 @@ export type State = {
     message?: string | null;
 };
 
-export async function createInvoice(prevState: State, formData: FormData) {
+async function requireInvoiceSession() {
+    const session = await auth();
+    if (!session?.user) redirect('/login');
+}
+
+export async function createInvoice(prevState: State, formData: FormData): Promise<State> {
+    await requireInvoiceSession();
     // Validate form using Zod
     const validatedFields = CreateInvoice.safeParse({
         customerId: formData.get('customerId'),
@@ -47,7 +52,7 @@ export async function createInvoice(prevState: State, formData: FormData) {
     // If form validation fails, return errors early. Otherwise, continue.
     if (!validatedFields.success) {
         return {
-            errors: validatedFields.error.flatten().fieldErrors,
+            errors: z.flattenError(validatedFields.error).fieldErrors,
             message: 'Missing Fields. Failed to Create Invoice.',
         };
     }
@@ -79,7 +84,8 @@ export async function updateInvoice(
     id: string,
     prevState: State,
     formData: FormData,
-) {
+): Promise<State> {
+    await requireInvoiceSession();
     const validatedFields = UpdateInvoice.safeParse({
         customerId: formData.get('customerId'),
         amount: formData.get('amount'),
@@ -88,7 +94,7 @@ export async function updateInvoice(
 
     if (!validatedFields.success) {
         return {
-            errors: validatedFields.error.flatten().fieldErrors,
+            errors: z.flattenError(validatedFields.error).fieldErrors,
             message: 'Missing Fields. Failed to Update Invoice.',
         };
     }
@@ -111,6 +117,7 @@ export async function updateInvoice(
 }
 
 export async function deleteInvoice(id: string) {
+    await requireInvoiceSession();
     try {
         await sql`DELETE FROM invoices WHERE id = ${id}`;
         revalidatePath('/dashboard/invoices');
