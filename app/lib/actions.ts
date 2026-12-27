@@ -1,7 +1,7 @@
 'use server';
 
 import { z } from 'zod';
-import { sql } from '@vercel/postgres';
+import { sql } from '@/app/lib/db';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { auth, signIn } from '@/auth';
@@ -9,12 +9,15 @@ import { AuthError } from 'next-auth';
 
 const FormSchema = z.object({
     id: z.string(),
-    customerId: z.string({
-        error: 'Please select a customer.',
-    }),
-    amount: z.coerce
-        .number()
-        .gt(0, { message: 'Please enter an amount greater than $0.' }),
+    customerId: z.uuid({ error: 'Please select a customer.' }),
+    amount: z.string()
+        .trim()
+        .regex(/^\d+(?:\.\d{1,2})?$/, { message: 'Enter a positive amount with at most two decimal places.' })
+        .transform(value => {
+            const [dollars, cents = ''] = value.split('.');
+            return Number(dollars) * 100 + Number(cents.padEnd(2, '0'));
+        })
+        .pipe(z.number().int().min(1, { message: 'Please enter an amount greater than $0.' }).max(2147483647)),
     status: z.enum(['pending', 'paid'], {
         error: 'Please select an invoice status.',
     }),
@@ -58,16 +61,16 @@ export async function createInvoice(prevState: State, formData: FormData): Promi
     }
 
     // Prepare data for insertion into the database
-    const { customerId, amount, status } = validatedFields.data;
-    const amountInCents = amount * 100;
+    const { customerId, amount: amountInCents, status } = validatedFields.data;
     const date = new Date().toISOString().split('T')[0];
 
     // Insert data into the database
     try {
-        await sql`
+        const result = await sql`
         INSERT INTO invoices (customer_id, amount, status, date)
-        VALUES (${customerId}, ${amountInCents}, ${status}, ${date})
+        SELECT id, ${amountInCents}::int, ${status}, ${date}::date FROM customers WHERE id = ${customerId}
     `;
+        if (result.rowCount !== 1) return { errors: { customerId: ['Please select an existing customer.'] }, message: 'Failed to Create Invoice.' };
     } catch (error) {
         // If a database error occurs, return a more specific error.
         return {
@@ -86,6 +89,7 @@ export async function updateInvoice(
     formData: FormData,
 ): Promise<State> {
     await requireInvoiceSession();
+    if (!z.uuid().safeParse(id).success) return { message: 'Invalid invoice ID.' };
     const validatedFields = UpdateInvoice.safeParse({
         customerId: formData.get('customerId'),
         amount: formData.get('amount'),
@@ -99,15 +103,15 @@ export async function updateInvoice(
         };
     }
 
-    const { customerId, amount, status } = validatedFields.data;
-    const amountInCents = amount * 100;
+    const { customerId, amount: amountInCents, status } = validatedFields.data;
 
     try {
-        await sql`
+        const result = await sql`
         UPDATE invoices
         SET customer_id = ${customerId}, amount = ${amountInCents}, status = ${status}
-        WHERE id = ${id}
+        WHERE id = ${id} AND EXISTS (SELECT 1 FROM customers WHERE id = ${customerId})
     `;
+        if (result.rowCount !== 1) return { message: 'Invoice or customer not found.' };
     } catch (error) {
         return { message: 'Database Error: Failed to Update Invoice.' };
     }
@@ -118,8 +122,10 @@ export async function updateInvoice(
 
 export async function deleteInvoice(id: string) {
     await requireInvoiceSession();
+    if (!z.uuid().safeParse(id).success) return { message: 'Invalid invoice ID.' };
     try {
-        await sql`DELETE FROM invoices WHERE id = ${id}`;
+        const result = await sql`DELETE FROM invoices WHERE id = ${id}`;
+        if (result.rowCount !== 1) return { message: 'Invoice not found.' };
         revalidatePath('/dashboard/invoices');
         return { message: 'Deleted Invoice.' };
     } catch (error) {

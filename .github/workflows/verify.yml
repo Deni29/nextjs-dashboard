@@ -1,0 +1,44 @@
+name: Security and PostgreSQL integration
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      TEST_DATABASE_URL: postgresql://dashboard_test:ci-only-password@127.0.0.1:5432/nextjs_dashboard_test
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: dashboard_test
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: nextjs_dashboard_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U dashboard_test -d nextjs_dashboard_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm audit --audit-level=low
+      - run: npm ls --all
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run test:db-config
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

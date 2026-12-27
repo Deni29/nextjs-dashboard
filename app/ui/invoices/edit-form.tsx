@@ -73,6 +73,7 @@ export default function EditInvoiceForm({
                 id="amount"
                 name="amount"
                 type="number"
+                step="0.01"
                 defaultValue={invoice.amount}
                 placeholder="Enter USD amount"
                 className="peer block w-full rounded-md border border-gray-200 py-2 pl-10 text-sm outline-2 placeholder:text-gray-500"
@@ -145,6 +146,7 @@ export default function EditInvoiceForm({
         </div>
       </div>
 
+      {state.message && <p role="alert" className="mt-2 text-sm text-red-500">{state.message}</p>}
       <div className="mt-6 flex justify-end gap-4">
         <Link
           href="/dashboard/invoices"

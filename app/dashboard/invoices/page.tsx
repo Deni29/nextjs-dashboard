@@ -11,15 +11,16 @@ export default async function Page({
     searchParams,
 }: {
     searchParams?: Promise<{
-        query?: string;
-        page?: string;
+        query?: string | string[];
+        page?: string | string[];
     }>
 }) {
     const filters = await searchParams;
-    const query = filters?.query || '';
-    const currentPage = Number(filters?.page) || 1;
-
+    const query = typeof filters?.query === 'string' ? filters.query : '';
+    const requestedPage = typeof filters?.page === 'string' ? Number(filters.page) : 1;
     const totalPages = await fetchInvoicesPages(query);
+    const currentPage = Number.isSafeInteger(requestedPage) && requestedPage > 0
+        ? Math.min(requestedPage, Math.max(totalPages, 1)) : 1;
 
     return (
         <div className="w-full">
